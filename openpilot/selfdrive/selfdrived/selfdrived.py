@@ -154,7 +154,8 @@ class SelfdriveD(CruiseHelper):
     self.state_machine = StateMachine()
     self.rk = Ratekeeper(100, print_delay_threshold=None)
 
-    self.ignored_processes = {'mapd', }
+    # opview: these only feed the phone app, a crash must not block engagement
+    self.ignored_processes = {'mapd', 'webrtcd', 'stream_encoderd', 'opviewd'}
 
     # Determine startup event
     is_remote = build_metadata.openpilot.comma_remote or build_metadata.openpilot.sunnypilot_remote
