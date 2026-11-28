@@ -1,74 +1,86 @@
-![](https://user-images.githubusercontent.com/47793918/233812617-beab2e71-57b9-479e-8bff-c3931347ca40.png)
+# tn + Blendful + opview（sunnypilot 預編譯版）
 
-## 🌞 What is sunnypilot?
-[sunnypilot](https://github.com/sunnyhaibin/sunnypilot) is a fork of comma.ai's openpilot, an open source driver assistance system. sunnypilot offers the user a unique driving experience for over 300+ supported car makes and models with modified behaviors of driving assist engagements. sunnypilot complies with comma.ai's safety rules as accurately as possible.
+這是以 sunnypilot 官方 **`tn-prebuilt`**（豐田縱向功能分支）為基礎的個人修改版，另外加入：
 
-## 💭 Join our Community Forum
-Join the official sunnypilot community forum to stay up to date with all the latest features and be a part of shaping the future of sunnypilot!
-* https://community.sunnypilot.ai/
+- **Blendful**：車道置中輔助（sunnypilot PR #2073），讓車子更貼近車道中央。
+- **opview**：在 Android 手機上即時看 comma 的行車畫面（opview-tw App）。
 
-## Documentation
-https://docs.sunnypilot.ai/ is your one stop shop for everything from features to installation to FAQ about the sunnypilot
+全部都是 Python 修改，**不需要在 comma 上編譯**，安裝速度和官方預編譯版一樣快。
 
-## 🚘 Running on a dedicated device in a car
-First, check out this list of items you'll need to [get started](https://community.sunnypilot.ai/t/getting-started-using-sunnypilot-in-your-supported-car/251).
+> ⚠️ 這是非官方的個人分支，主要在 **comma 4 + Toyota** 上測試。其他車款、其他裝置沒有測試過，使用風險請自行承擔。駕駛時請隨時注意路況，雙手保持可以接管方向盤。
 
-## Installation
-Next, refer to the sunnypilot community forum for [installation instructions](https://community.sunnypilot.ai/t/read-before-installing-sunnypilot/254), as well as a complete list of [Recommended Branch Installations](https://community.sunnypilot.ai/t/recommended-branch-installations/235).
+---
 
-## 🎆 Pull Requests
-We welcome both pull requests and issues on GitHub. Bug fixes are encouraged.
+## 安裝網址
 
-Pull requests should be against the most current `master` branch.
+在 comma 上選「Custom Software / 自訂軟體」，輸入：
 
-## 📊 User Data
+```
+installer.comma.ai/a046358393/tn-blendful-opview
+```
 
-By default, sunnypilot uploads the driving data to comma servers. You can also access your data through [comma connect](https://connect.comma.ai/).
+### ⚠️ 安裝前一定要先確認 AGNOS 版本
 
-sunnypilot is open source software. The user is free to disable data collection if they wish to do so.
+這個分支需要 **AGNOS 19.7**（與官方 tn-prebuilt 相同）。
 
-sunnypilot logs the road-facing camera, CAN, GPS, IMU, magnetometer, thermal sensors, crashes, and operating system logs.
-The driver-facing camera and microphone are only logged if you explicitly opt-in in settings.
+- 目前是 **19.7** → 直接用上面的網址安裝即可。
+- 目前**比 19.7 新**（例如 20.x）→ 直接安裝會**一直卡在 comma 標誌畫面**。
+  原因是 tn 內建的更新程式在新版 AGNOS 上會當掉，不是這個分支本身的問題（官方 tn-prebuilt 一樣會卡）。
+  請參考下方「進階：從較新的 AGNOS 降回 19.7」。
 
-By using this software, you understand that use of this software or its related services will generate certain types of user data, which may be logged and stored at the sole discretion of comma. By accepting this agreement, you grant an irrevocable, perpetual, worldwide right to comma for the use of this data.
+查看 AGNOS 版本：設定 → 軟體（Software），或 SSH 進去執行 `cat /VERSION`。
 
-## Licensing
+---
 
-sunnypilot is released under the [MIT License](LICENSE). This repository includes original work as well as significant portions of code derived from [openpilot by comma.ai](https://github.com/commaai/openpilot), which is also released under the MIT license with additional disclaimers.
+## 功能開關
 
-The original openpilot license notice, including comma.ai’s indemnification and alpha software disclaimer, is reproduced below as required:
+### Blendful
 
-> openpilot is released under the MIT license. Some parts of the software are released under other licenses as specified.
->
-> Any user of this software shall indemnify and hold harmless Comma.ai, Inc. and its directors, officers, employees, agents, stockholders, affiliates, subcontractors and customers from and against all allegations, claims, actions, suits, demands, damages, liabilities, obligations, losses, settlements, judgments, costs and expenses (including without limitation attorneys’ fees and costs) which arise out of, relate to or result from any use of this software by user.
->
-> **THIS IS ALPHA QUALITY SOFTWARE FOR RESEARCH PURPOSES ONLY. THIS IS NOT A PRODUCT.
-> YOU ARE RESPONSIBLE FOR COMPLYING WITH LOCAL LAWS AND REGULATIONS.
-> NO WARRANTY EXPRESSED OR IMPLIED.**
+1. 設定 → **模型（Models）**，選擇一個**非預設的模型（tinygrad 模型）**。用預設模型時 Blendful 不會作用。
+2. 在同一個模型設定頁打開 **Blendful (Alpha)** 開關。
 
-For full license terms, please see the [`LICENSE`](LICENSE) file.
+### opview（手機看行車畫面）
 
-## 💰 Support sunnypilot
-If you find any of the features useful, consider becoming a [sponsor on GitHub](https://github.com/sponsors/sunnyhaibin) to support future feature development and improvements.
+1. comma 4：設定 → **開發者（Developer）** → 打開 **「opview (phone view)」**。
+   （comma 3X 目前沒有這個開關的畫面。）
+2. 手機安裝 opview-tw App：<https://github.com/herizon1054/opview-releases>
+3. 手機和 comma 連到**同一個網路**（例如手機熱點），打開 App 就會自動找到 comma；找不到時可以手動輸入 comma 的 IP。
 
+說明：
+- 「Auto Hold」按鈕沒有移植，App 會自動隱藏。tn 本身的豐田 Auto Hold 功能照常可用。
+- 路況、語音助理等功能需要自己在 App 裡填 TDX / Gemini 金鑰，請不要把金鑰公開分享。
+- 多一路影像串流，天氣熱時 comma 可能比較燙。不用時可以把 opview 關掉。
 
-By becoming a sponsor, you will gain access to exclusive content, early access to new features, and the opportunity to directly influence the project's development.
+---
 
+## 進階：從較新的 AGNOS 降回 19.7
 
-<h3>GitHub Sponsor</h3>
+需要會用 SSH（設定 → 開發者 → 開啟 SSH，並填入自己的 GitHub 帳號）。不熟悉的話建議找有經驗的人協助。
 
-<a href="https://github.com/sponsors/sunnyhaibin">
-  <img src="https://user-images.githubusercontent.com/47793918/244135584-9800acbd-69fd-4b2b-bec9-e5fa2d85c817.png" alt="Become a Sponsor" width="300" style="max-width: 100%; height: auto;">
-</a>
-<br>
+```bash
+# 1. 把這個分支下載到另一個資料夾（不影響目前的系統）
+cd /data
+git clone --depth 1 -b tn-blendful-opview https://github.com/a046358393/openpilot.git /data/tn_new
+cd /data/tn_new
 
-<h3>PayPal</h3>
+# 2. 刷入 AGNOS 19.7（約 1 GB，時間較久，不要斷電）
+PYTHONPATH=/data/tn_new python openpilot/common/hardware/comma/agnos.py openpilot/common/hardware/comma/agnos.json
 
-<a href="https://paypal.me/sunnyhaibin0850" target="_blank">
-<img src="https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif" alt="PayPal this" title="PayPal - The safer, easier way to pay online!" border="0" />
-</a>
-<br></br>
+# 3. 驗證並切換到新刷好的系統分割區
+PYTHONPATH=/data/tn_new python openpilot/common/hardware/comma/agnos.py --verify openpilot/common/hardware/comma/agnos.json
 
-Your continuous love and support are greatly appreciated! Enjoy 🥰
+# 4. 換上新的 openpilot（舊的保留成備份），然後重開機
+mv /data/openpilot /data/openpilot_old
+mv /data/tn_new /data/openpilot
+sudo reboot
+```
 
-<span>-</span> Jason, Founder of sunnypilot
+想回到原本的版本：把 `/data/openpilot_old` 換回 `/data/openpilot` 再重開機（若原本的版本需要較新的 AGNOS，它會自己更新）。
+
+---
+
+## 來源與致謝
+
+- [sunnypilot](https://github.com/sunnypilot/sunnypilot)：`tn-prebuilt` 分支與 Blendful（PR #2073）。MIT 授權，見 [LICENSE.md](LICENSE.md)。
+- [opview](https://github.com/herizon1054/opview) / [opview-releases](https://github.com/herizon1054/opview-releases)：herizon1054 製作的 App 與 comma 端參考程式。
+- 原本的 sunnypilot 說明文件：[README.sunnypilot.md](README.sunnypilot.md)
