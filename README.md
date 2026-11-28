@@ -82,5 +82,5 @@ sudo reboot
 ## 來源與致謝
 
 - [sunnypilot](https://github.com/sunnypilot/sunnypilot)：`tn-prebuilt` 分支與 Blendful（PR #2073）。MIT 授權，見 [LICENSE.md](LICENSE.md)。
-- [opview](https://github.com/herizon1054/opview) / [opview-releases](https://github.com/herizon1054/opview-releases)：herizon1054 製作的 App 與 comma 端參考程式。
+- opview / [opview-releases](https://github.com/herizon1054/opview-releases)：herizon1054 製作的 opview-tw App 與 comma 端參考程式（本分支的 webrtcd / opviewd 改寫自其參考程式）。
 - 原本的 sunnypilot 說明文件：[README.sunnypilot.md](README.sunnypilot.md)
