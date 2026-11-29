@@ -19,6 +19,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP, LongitudinalPlanSource
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control import MIN_V
+from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.lead_follow import LeadCurveFollow
 
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.vision_controller import (
   _A_LAT_REG_MAX,
@@ -32,6 +33,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.vision_con
   _TARGET_TIGHTEN_RATE,
   _TURNING_LAT_ACC_TH,
   _URGENT_PRED_LAT_ACC_TH,
+  _URGENT_TIGHTEN_RATE,
   SmartCruiseControlVision,
 )
 from openpilot.common.test import OpenpilotTestCase
@@ -203,11 +205,9 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
     targets.append(self.scc_v.output_v_target)
 
     entering, turning, leaving, reentering = targets
-    assert turning < entering
-    self.assert_approx(turning, turning_demand)
+    assert turning_demand <= turning <= entering  # a 2.2 m/s^2 curve is under the 2.5 m/s^2 target at this speed
     self.assert_approx(leaving, turning)
-    assert reentering < leaving
-    self.assert_approx(reentering, reentry_demand)
+    assert reentry_demand <= reentering < leaving
 
   def test_new_curve_interrupts_confirmed_release_immediately(self):
     self.enter_curve()
@@ -320,7 +320,8 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
 
     assert self.scc_v.state == VisionState.entering
     assert self.scc_v.v_target < MIN_V
-    self.assert_approx(self.scc_v.output_v_target, MIN_V)
+    self.assert_approx(self.scc_v._v_demand(), MIN_V)
+    assert self.scc_v.output_v_target >= MIN_V
 
   @parameterized.expand(
     [([], []), ([np.nan] * len(ModelConstants.T_IDXS), [np.nan] * len(ModelConstants.T_IDXS)), ([20.0] * 5, [0.1] * 3)],
@@ -404,18 +405,34 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
     self.assert_approx(self.scc_v.output_v_target, stable_v_target)
     self.update_lat_accels(0.5, _URGENT_PRED_LAT_ACC_TH)
 
-    self.assert_approx(self.scc_v.output_v_target, stable_v_target)
+    assert self.scc_v.output_v_target <= stable_v_target
+
+  def assert_urgent_ramp(self, previous_v_target: float) -> None:
+    drop = previous_v_target - self.scc_v.output_v_target
+    assert 0.0 < drop <= _URGENT_TIGHTEN_RATE * DT_MDL + 1e-9
+    assert self.scc_v.output_v_target >= self.scc_v._v_demand()
 
   def test_urgent_predicted_curve_is_not_delayed(self):
     self.enter_curve()
+    previous_v_target = self.scc_v.output_v_target
     self.update_lat_accels(0.5, _URGENT_PRED_LAT_ACC_TH)
 
-    self.assert_approx(self.scc_v.output_v_target, self.scc_v._v_demand())
+    self.assert_urgent_ramp(previous_v_target)
 
   def test_current_curve_is_not_delayed(self):
     self.enter_curve()
+    previous_v_target = self.scc_v.output_v_target
     self.update_lat_accels(_TURNING_LAT_ACC_TH, 2.8)
 
+    self.assert_urgent_ramp(previous_v_target)
+
+  def test_urgent_curve_never_steps_the_target(self):
+    self.enter_curve()
+    previous_v_target = self.scc_v.output_v_target
+    for _ in range(40):
+      self.update_lat_accels(_TURNING_LAT_ACC_TH, _URGENT_PRED_LAT_ACC_TH)
+      assert previous_v_target - self.scc_v.output_v_target <= _URGENT_TIGHTEN_RATE * DT_MDL + 1e-9
+      previous_v_target = self.scc_v.output_v_target
     self.assert_approx(self.scc_v.output_v_target, self.scc_v._v_demand())
 
   def test_sequential_curve_confirms_release_and_tightens_urgently(self):
@@ -475,6 +492,7 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
       update=lambda *_args: None,
     )
     planner.events_sp = SimpleNamespace()
+    planner.lead_curve_follow = LeadCurveFollow()
 
     self.set_lat_accels(0.5, 2.2)
     planner.update_targets(self.sm, 20.0, -0.8, 30.0)

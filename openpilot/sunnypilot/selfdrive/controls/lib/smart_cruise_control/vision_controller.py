@@ -28,12 +28,13 @@ _URGENT_PRED_LAT_ACC_TH = 3.  # Predicted Lat Acc threshold that requires an imm
 _LEAVING_LAT_ACC_TH = 1.3  # Lat Acc threshold to trigger leaving turn state.
 _FINISH_LAT_ACC_TH = 1.1  # Lat Acc threshold to trigger the end of the turn cycle.
 
-_A_LAT_REG_MAX = 2.  # Maximum lateral acceleration
+_A_LAT_REG_MAX = 2.5  # Maximum lateral acceleration (stock 2.0 slowed curves more than most drivers do)
 
 _RELIEF_CONFIRMATION_FRAMES = max(1, int(round(0.5 / DT_MDL)))
 _TARGET_TIGHTEN_CONFIRMATION_FRAMES = max(1, int(round(0.1 / DT_MDL)))
 _TARGET_RELEASE_CONFIRMATION_FRAMES = max(1, int(round(0.15 / DT_MDL)))
-_TARGET_TIGHTEN_RATE = 5.  # m/s^2
+_TARGET_TIGHTEN_RATE = 1.  # m/s^2 (stock 5.0), gradual slowdown into a curve
+_URGENT_TIGHTEN_RATE = 2.  # m/s^2, a sharp or current curve tightens sooner, but never as a step
 _TARGET_RELEASE_RATE = 1.  # m/s^2
 _BELOW_EGO_TARGET_RELEASE_RATE = 3.  # m/s^2
 _MIN_PRED_SPEED = 1.  # m/s
@@ -61,6 +62,7 @@ class SmartCruiseControlVision:
     self.state = VisionState.disabled
     self.current_lat_acc = 0.
     self.max_pred_lat_acc = 0.
+    self.max_pred_curvature = 0.
     self.relief_frames = 0
     self.tighten_frames = 0
     self.release_frames = 0
@@ -77,15 +79,15 @@ class SmartCruiseControlVision:
     if self.output_v_target == V_CRUISE_UNSET:
       self.tighten_frames = 0
       self.release_frames = 0
-      if self._curve_is_urgent():
-        return demand
+      # start from the current speed and ramp down, even for an urgent curve, so the
+      # target never steps down at once
       return max(demand, min(self.v_ego, self.v_cruise_setpoint))
 
     if demand < self.output_v_target:
       self.release_frames = 0
       if self._curve_is_urgent():
         self.tighten_frames = 0
-        return demand
+        return max(demand, self.output_v_target - _URGENT_TIGHTEN_RATE * DT_MDL)
 
       self.tighten_frames += 1
       if self.tighten_frames < _TARGET_TIGHTEN_CONFIRMATION_FRAMES:
@@ -135,12 +137,13 @@ class SmartCruiseControlVision:
 
     self.current_lat_acc = self.v_ego ** 2 * abs(sm['controlsState'].curvature)
     self.max_pred_lat_acc = 0.
+    self.max_pred_curvature = 0.
     self.v_target = V_CRUISE_UNSET
     if np.any(valid):
       self.max_pred_lat_acc = float(np.percentile(rate_plan[valid] * vel_plan[valid], 97))
-      max_pred_curvature = float(np.percentile(rate_plan[valid] / vel_plan[valid], 97))
-      if max_pred_curvature > 0.:
-        self.v_target = min(float((_A_LAT_REG_MAX / max_pred_curvature) ** 0.5), V_CRUISE_UNSET)
+      self.max_pred_curvature = float(np.percentile(rate_plan[valid] / vel_plan[valid], 97))
+      if self.max_pred_curvature > 0.:
+        self.v_target = min(float((_A_LAT_REG_MAX / self.max_pred_curvature) ** 0.5), V_CRUISE_UNSET)
 
   def _update_state_machine(self) -> tuple[bool, bool]:
     # ENABLED, ENTERING, TURNING, LEAVING, OVERRIDING
