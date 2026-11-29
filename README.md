@@ -12,7 +12,7 @@
 | **變道平順** | 自動變換車道時方向盤轉得比較慢、比較穩，可選 5 段 | 關（＝原廠） |
 | **sunnylink 網頁切換** | Blendful、opview、變道平順都可以在 sunnylink 網頁上開關 | — |
 
-> ⚠️ 這是非官方的個人分支，主要在 **comma 4 + Toyota Corolla Altis 12.5 代** 上測試。其他車款、其他裝置沒有測試過，使用風險請自行承擔。
+> ⚠️ 這是非官方的個人分支，**只在 comma 4 + Toyota Corolla Altis 12.5 代** 上測試過，說明也都以 comma 4 為準。其他車款、其他裝置沒有測試過，使用風險請自行承擔。
 > 駕駛時請隨時注意路況，雙手保持可以接管方向盤。
 
 ---
@@ -65,11 +65,11 @@ sudo reboot
 
 ## 功能開關在哪裡
 
-| 功能 | comma 4 畫面上 | comma 3X 畫面上 | sunnylink 網頁 |
-|---|---|---|---|
-| Blendful | 設定 → 模型（Models）→ Blendful (Alpha) | 設定 → 模型 → Blendful (Alpha) | 轉向（Steering）→ Blendful |
-| opview | 設定 → 開發者（Developer）→ opview (phone view) | （沒有，請用網頁） | 開發者（Developer）→ opview (phone view) |
-| 變道平順 | （comma 4 沒有轉向設定頁，請用網頁） | 設定 → 轉向 → 變換車道 → Lane Change Smoothing | 轉向（Steering）→ 變換車道（Lane Change）→ Lane Change Smoothing |
+| 功能 | comma 4 畫面上 | sunnylink 網頁 |
+|---|---|---|
+| Blendful | 設定 → 模型（Models）→ Blendful (Alpha) | 轉向（Steering）→ Blendful |
+| opview | 設定 → 開發者（Developer）→ opview (phone view) | 開發者（Developer）→ opview (phone view) |
+| 變道平順 | （comma 4 沒有轉向設定頁，請用網頁） | 轉向（Steering）→ 變換車道（Lane Change）→ Lane Change Smoothing |
 
 sunnylink 網頁：<https://www.sunnylink.ai/dashboard/settings/steering>（需先在 comma 上登入 sunnylink）。
 comma 畫面上的開關和網頁上的開關是**同一個設定**，在哪邊改都可以，另一邊會跟著變。網頁改完不用重開機。
@@ -98,7 +98,7 @@ comma 畫面上的開關和網頁上的開關是**同一個設定**，在哪邊�
 
 ### opview（手機看行車畫面）
 
-1. 打開 **opview (phone view)**（comma 4 畫面上或 sunnylink 網頁）。
+1. 打開 **opview (phone view)**（comma 畫面上或 sunnylink 網頁）。
 2. 手機安裝 opview-tw App：<https://github.com/herizon1054/opview-releases>
 3. 手機和 comma 連到**同一個網路**（例如手機熱點），打開 App 會自動找到 comma；找不到時可以手動輸入 comma 的 IP。
 
@@ -138,7 +138,6 @@ comma 畫面上的開關和網頁上的開關是**同一個設定**，在哪邊�
 - 來源：[zoompilot](https://github.com/zoompilot/openpilot) 的 Lane Change Smoothing（MIT 授權，作者 Zeph Leggett），移植到 tn。
 - 新增 `sunnypilot/selfdrive/controls/lib/lane_change_smoothing.py`：變換車道時限制轉向曲率的變化速度（側向急動度）。
 - 修改 `selfdrive/controls/controlsd.py`、`sunnypilot/selfdrive/controls/controlsd_ext.py`（接上限制）、`sunnypilot/selfdrive/controls/lib/auto_lane_change.py` 和 `selfdrive/controls/lib/desire_helper.py`（依段數延長變道逾時）。
-- comma 3X 的變換車道設定頁加上選項。
 
 ### 5. sunnylink 網頁切換
 - `common/params_keys.h` 新增三個設定：`Blendful`、`LaneChangeSmoothing`（0–4）、`OpviewEnabled`。
