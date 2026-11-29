@@ -52,6 +52,10 @@ sections:
   - key: ShowDebugInfo
     widget: toggle
     title: UI Debug Mode
+  - key: OpviewEnabled
+    widget: toggle
+    title: opview (phone view)
+    description: Streams the onroad view to the opview phone app on the same Wi-Fi network.
 - id: test_maneuvers
   title: Test Maneuvers
   description: 'DANGER: enabling these maneuvers replaces normal driving behavior with deterministic test sequences. Each

@@ -9,7 +9,7 @@ import pyray as rl
 
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.multilang import tr
-from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, option_item_sp, LineSeparatorSP
+from openpilot.system.ui.sunnypilot.widgets.list_view import toggle_item_sp, option_item_sp, multiple_button_item_sp, LineSeparatorSP
 from openpilot.system.ui.widgets.network import NavButton
 from openpilot.system.ui.widgets.scroller_tici import Scroller
 from openpilot.system.ui.widgets import Widget
@@ -57,12 +57,25 @@ class LaneChangeSettingsLayout(Widget):
       description=lambda: tr("Blocks the lane change if the model sees a road edge on your signaled side."),
     )
 
+    # stored value is the index into lane_change_smoothing.LEVELS, off first (ported from zoompilot)
+    self._smoothing_level = multiple_button_item_sp(
+      title=lambda: tr("Lane Change Smoothing"),
+      description=lambda: tr("Slow automatic lane changes to a chosen pace. Off is stock; every pace is gentler " +
+                             "than stock, so the car settles into the new lane without a wheel snap."),
+      buttons=[lambda: tr("Off"), lambda: tr("Fast"), lambda: tr("Medium"), lambda: tr("Slow"), lambda: tr("Extra Slow")],
+      param="LaneChangeSmoothing",
+      button_width=280,
+      inline=False,
+    )
+
     items = [
       self._lane_change_timer,
       LineSeparatorSP(40),
       self._bsm_delay,
       LineSeparatorSP(40),
       self._road_edge_block,
+      LineSeparatorSP(40),
+      self._smoothing_level,
     ]
 
     return items
