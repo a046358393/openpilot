@@ -281,7 +281,8 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
     assert np.all((np.diff(active_v_targets) >= 0.0) & (np.diff(active_v_targets) <= _BELOW_EGO_TARGET_RELEASE_RATE * DT_MDL + 1e-9))
 
   def test_target_release_waits_for_relief_above_ego_speed(self):
-    self.enter_curve()
+    # 2.8 m/s^2 still needs a target below ego at 20 m/s with the 2.5 m/s^2 curve speed (2.2 no longer does)
+    self.enter_curve(2.8)
     held_v_target = self.scc_v.output_v_target
     self.assert_approx(held_v_target, self.scc_v.v_ego)
 
@@ -370,7 +371,7 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
     self.update_lat_accels(0.5, 2.0, v_ego=v_ego, model_speed=model_speed)
     self.update_lat_accels(0.5, 2.0, v_ego=v_ego, model_speed=model_speed)
 
-    self.assert_approx(self.scc_v.v_target, 8.0)
+    self.assert_approx(self.scc_v.v_target, (_A_LAT_REG_MAX / (2.0 / model_speed ** 2)) ** 0.5)
     self.assert_approx(self.scc_v.output_v_target, v_ego)
 
   def test_nonurgent_tightening_is_confirmed_and_rate_limited(self):
@@ -454,10 +455,14 @@ class TestSmartCruiseControlVision(OpenpilotTestCase):
     released_v_target = self.scc_v.output_v_target
     assert 0.0 < released_v_target - restrictive_v_target <= _BELOW_EGO_TARGET_RELEASE_RATE * DT_MDL + 1e-9
 
+    # the urgent re-tighten ramps back down instead of stepping (_URGENT_TIGHTEN_RATE)
     self.update_lat_accels(0.5, 3.0, a_ego=-0.6)
     assert self.scc_v.state == VisionState.entering
-    self.assert_approx(self.scc_v.output_v_target, restrictive_v_target)
+    self.assert_approx(self.scc_v.output_v_target, max(restrictive_v_target, released_v_target - _URGENT_TIGHTEN_RATE * DT_MDL))
     assert self.scc_v.output_a_target == -0.6
+    for _ in range(int((released_v_target - restrictive_v_target) / (_URGENT_TIGHTEN_RATE * DT_MDL)) + 1):
+      self.update_lat_accels(0.5, 3.0)
+    self.assert_approx(self.scc_v.output_v_target, restrictive_v_target)
 
     for _ in range(4):
       self.update_lat_accels(0.5, 1.4)
