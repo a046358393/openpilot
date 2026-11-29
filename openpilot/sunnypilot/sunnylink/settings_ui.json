@@ -569,6 +569,47 @@
                   "value": 0
                 }
               ]
+            },
+            {
+              "key": "LaneChangeSmoothing",
+              "widget": "multiple_button",
+              "title": "Lane Change Smoothing",
+              "description": "Slow automatic lane changes to a chosen pace. Off is stock; every pace is gentler than stock, so the car settles into the new lane without a wheel snap.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "Off"
+                },
+                {
+                  "value": 1,
+                  "label": "Fast"
+                },
+                {
+                  "value": 2,
+                  "label": "Medium"
+                },
+                {
+                  "value": 3,
+                  "label": "Slow"
+                },
+                {
+                  "value": 4,
+                  "label": "Extra Slow"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "blendful",
+          "title": "Blendful",
+          "description": "Lane centering blend on top of the driving model",
+          "items": [
+            {
+              "key": "Blendful",
+              "widget": "toggle",
+              "title": "Blendful (Alpha)",
+              "description": "Adds a gentle nudge toward lane center on top of the model's own steering, stronger when lane lines are clear. Yields around obstacles. Only works with a non-default (tinygrad) model."
             }
           ]
         }
@@ -1915,6 +1956,12 @@
               "key": "ShowDebugInfo",
               "widget": "toggle",
               "title": "UI Debug Mode"
+            },
+            {
+              "key": "OpviewEnabled",
+              "widget": "toggle",
+              "title": "opview (phone view)",
+              "description": "Streams the onroad view to the opview phone app on the same Wi-Fi network."
             }
           ]
         },
