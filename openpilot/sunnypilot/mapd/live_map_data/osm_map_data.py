@@ -10,6 +10,7 @@ import platform
 
 from openpilot.cereal import log
 from openpilot.common.params import Params
+from openpilot.sunnypilot.mapd.junction_ahead import JunctionAhead
 from openpilot.sunnypilot.mapd.live_map_data.base_map_data import BaseMapData
 from openpilot.sunnypilot.navd.helpers import Coordinate
 
@@ -18,6 +19,7 @@ class OsmMapData(BaseMapData):
   def __init__(self):
     super().__init__()
     self.mem_params = Params("/dev/shm/params") if platform.system() != "Darwin" else self.params
+    self.junction_ahead = JunctionAhead()  # tn: junctions on either side, for turn_slow
 
   def update_location(self) -> None:
     location = self.sm['liveLocationKalman']
@@ -26,6 +28,11 @@ class OsmMapData(BaseMapData):
     if self.localizer_valid:
       self.last_bearing = math.degrees(location.calibratedOrientationNED.value[2])
       self.last_position = Coordinate(location.positionGeodetic.value[0], location.positionGeodetic.value[1])
+
+    # tn: junctions ahead on either side, from a fresh fix only (never raises)
+    self.junction_ahead.update(self.localizer_valid,
+                               self.last_position.latitude if self.last_position else None,
+                               self.last_position.longitude if self.last_position else None, self.last_bearing)
 
     if self.last_position is None:
       return

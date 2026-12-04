@@ -18,6 +18,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.early_stop import EarlyStop
 from openpilot.sunnypilot.selfdrive.controls.lib.lead_view import LeadView
+from openpilot.sunnypilot.selfdrive.controls.lib.turn_slow import TurnSlow
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
@@ -75,6 +76,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.output_should_stop = False
     self.early_stop = EarlyStop(self.dt)
     self.lead_view = LeadView()
+    self.turn_slow = TurnSlow(self.dt)
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -162,11 +164,21 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       sm, gated_cruise, ungated_cruise, output_a_target_mpc, self.mpc.source,
       allow_throttle=self.allow_throttle, e2e=is_e2e, force_decel=force_decel,
     )
+    # tn: a signalled turn with a junction on that side - down to turn speed before it (see turn_slow). A fault in it
+    # must never cost the plan.
+    try:
+      cs = sm['carState']
+      self.turn_slow.update(v_ego, cs.leftBlinker, cs.rightBlinker, cs.gasPressed or long_control_off, cs.steeringPressed)
+      if self.turn_slow.is_active:
+        self.a_cruise = min(self.a_cruise, self.turn_slow.a_target)
+    except Exception:
+      self.turn_slow = TurnSlow(self.dt)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop)]
-    if is_e2e:
+    # tn: no early stop with the left blinker on - a left-turn lane has no scooter box in front of it
+    if is_e2e and not sm['carState'].leftBlinker:
       # tn: no-lead model stops end OFFSET short of the model's stop point (Taiwan scooter waiting box)
       lead = sm['radarState'].leadOne
       output_a_target_e2e, early_stop_hold = self.early_stop.update(v_ego, output_a_target_e2e, sm['modelV2'].position.x,
@@ -175,6 +187,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e or early_stop_hold))
     else:
       self.early_stop.reset()
+      if is_e2e:
+        candidates.append((output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e))
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
