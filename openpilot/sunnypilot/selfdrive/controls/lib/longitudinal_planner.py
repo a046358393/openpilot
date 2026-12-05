@@ -59,12 +59,12 @@ class LongitudinalPlannerSP:
 
     return False
 
-  def get_max_accel_override(self, v_ego: float, engine_off: bool = False, lead=None, hv_soc: float = 0.0) -> float | None:
+  def get_max_accel_override(self, v_ego: float, engine_off: bool = False, lead=None) -> float | None:
     if not self.accel_controller.is_enabled():
       return None
 
     # the eco lead pull-away boost needs the lead; the stock planner does not pass it, so update() keeps it
-    return self.accel_controller.get_max_accel(v_ego, engine_off, lead if lead is not None else self.lead_one, hv_soc)
+    return self.accel_controller.get_max_accel(v_ego, engine_off, lead if lead is not None else self.lead_one)
 
   def get_cruise_target_override(self, v_ego: float, v_target: float, force_decel: bool, accel_coast: float | None = None) -> float:
     if not self.accel_controller.is_enabled() or force_decel or self.source != LongitudinalPlanSource.cruise:
