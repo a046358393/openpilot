@@ -20,6 +20,21 @@ POINT_STD = 0.1
 YIELD = (0.2, 0.45)
 X_IDXS = np.array(ModelConstants.X_IDXS)
 
+# tn: keep left of centre in two places (Altis driver, Taiwan, 2026-12-05). Model frame: y > 0 is right, so a left bias is
+# negative. Both only steer the centre Blendful fits to; when Blendful yields (going around, lines dropping) so does this.
+#  - city, rightmost lane: away from parked cars and scooters at the kerb ("the scooters come too close")
+#  - highway, leftmost (inner) lane: a little toward the median
+HALF_CAR = 0.89                      # m, Corolla Altis is 1.78 m wide
+EDGE_STD_MAX = 0.6                   # m: a road edge less sure than this is not used
+EDGE_NO_LANE = 2.2                   # m: a road edge this close past our lane line leaves no lane on that side
+CITY_BIAS = 0.20                     # m left
+CITY_MIN_GAP = 0.35                  # m kept between the car's left side and the left line
+CITY_V = ([12., 15., 55., 60.], [0., 1., 1., 0.])  # km/h -> share
+HW_BIAS = 0.20                       # m left
+HW_MIN_GAP = 0.50                    # m kept between the car's left side and the left line
+HW_V = ([65., 75.], [0., 1.])        # km/h -> share
+BIAS_RATE = 0.05                     # m/s: 0.20 m builds or fades over 4 s
+
 
 class Blendful:
   def __init__(self):
@@ -38,6 +53,8 @@ class Blendful:
     self.model_curvature = 0.0
     self.smooth = 0.0 # smooths the correction target below .53 lat accel
     self.curvature = 0.0
+    self.bias = 0.0  # tn: m, lateral shift of the centre Blendful fits to (negative = left)
+    self.bias_kind = ''  # tn: 'city' / 'highway' / '' for the debug
 
   def update(self, model_output: dict[str, np.ndarray], v_ego: float, active: bool, model_curvature: float, enabled: bool = True) -> float:
     self.l_prob = self.r_prob = 0.0
@@ -52,6 +69,8 @@ class Blendful:
       self.usual_offset.initialized = False
       self.lane_width.initialized = False
       self.going_around = False
+      self.bias = 0.0
+      self.bias_kind = ''
     target = 0.0 if fading else self._target(model_output, v_ego, model_curvature)
     target = self.smooth = self.smooth + (target - self.smooth) * DT_MDL / (DT_MDL + np.interp(abs(model_curvature) * v_ego ** 2, [0.18, 0.53], [0.5, 0.0]))
     build = 0.5 / max(v_ego, 1.0) ** 2 * DT_MDL  # jerk over 1 second
@@ -108,7 +127,9 @@ class Blendful:
     # Fit curvature to place the plant in center: e ~ dk x^2 / 2
     plan_x = np.interp(x, model_output['plan'][0, :, 0], model_output['plan'][0, :, 1])
     plan_share = np.interp(abs(model_curvature) * lookahead ** 2 / 2, [0.5, 2.0], [0.3, 0.5]) # up to 50% plan y vs curvature parabola in sharp curves
-    error = np.clip(center - ((1 - plan_share) * model_curvature * x ** 2 / 2 + plan_share * plan_x), -1.0, 1.0)
+    # tn: the side bias moves only the point fitted to; the yield checks below keep the true centre
+    self._update_bias(model_output, lines, l_prob, r_prob, lookahead, v_ego)
+    error = np.clip(center + self.bias - ((1 - plan_share) * model_curvature * x ** 2 / 2 + plan_share * plan_x), -1.0, 1.0)
     dk = 2.0 * np.sum(weight * error * x ** 2) / np.sum(weight * x ** 4)
 
     # A model planning to end up further from its usual spot in the lane than the plant is now is likely going around something
@@ -143,3 +164,40 @@ class Blendful:
     self.trust = lane_trust if lane_trust < self.trust else self.trust + (lane_trust - self.trust) * DT_MDL / (1.5 + DT_MDL)
     self.dk = dk
     return float(self.trust * dk)
+
+  def _side_bias(self, model_output: dict[str, np.ndarray], lines: np.ndarray, l_prob: float, r_prob: float,
+                 lookahead: float, v_ego: float) -> tuple[float, str]:
+    """tn: wanted shift of the centre (negative = left) and which rule asked for it."""
+    if 'road_edges' not in model_output:
+      return 0.0, ''
+    kph = v_ego * 3.6
+    edges = model_output['road_edges'][0, :, :, 0]
+    edge_ok = model_output['road_edges_stds'][0, :, 0, 0] < EDGE_STD_MAX
+    ll = float(np.interp(lookahead, X_IDXS, lines[1]))
+    rl = float(np.interp(lookahead, X_IDXS, lines[2]))
+    le = float(np.interp(lookahead, X_IDXS, edges[0]))
+    re = float(np.interp(lookahead, X_IDXS, edges[1]))
+    half_width = (rl - ll) / 2 if l_prob > 0.5 and r_prob > 0.5 else self.lane_width.x / 2
+    room = half_width - HALF_CAR  # left gap with the car centred
+
+    city = float(np.interp(kph, *CITY_V))
+    if city > 0.0 and l_prob > 0.5 and edge_ok[1]:
+      # rightmost lane: the right kerb is less than a lane past the right line (or, with no right line, past where it would be)
+      right_line = rl if r_prob > 0.5 else ll + 2 * half_width
+      if re - right_line < EDGE_NO_LANE:
+        return -city * float(np.clip(room - CITY_MIN_GAP, 0.0, CITY_BIAS)), 'city'
+
+    hw = float(np.interp(kph, *HW_V))
+    if hw > 0.0 and l_prob > 0.5 and edge_ok[0] and ll - le < EDGE_NO_LANE:
+      # leftmost (inner) lane: the median edge is less than a lane past the left line
+      return -hw * float(np.clip(room - HW_MIN_GAP, 0.0, HW_BIAS)), 'highway'
+    return 0.0, ''
+
+  def _update_bias(self, model_output: dict[str, np.ndarray], lines: np.ndarray, l_prob: float, r_prob: float,
+                   lookahead: float, v_ego: float) -> None:
+    want, kind = self._side_bias(model_output, lines, l_prob, r_prob, lookahead, v_ego)
+    if self.going_around:
+      want, kind = 0.0, ''
+    step = BIAS_RATE * DT_MDL
+    self.bias = float(np.clip(want, self.bias - step, self.bias + step))
+    self.bias_kind = kind if kind else (self.bias_kind if abs(self.bias) > 1e-3 else '')
