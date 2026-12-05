@@ -34,6 +34,10 @@ ECO_ENGINE_OFF_MAX_ACCEL = [1.00, 1.00, 0.85, 1.00, 0.35, 0.25, 0.16, 0.12, 0.08
 # With the engine off the lead pull-away boost would push the launch past that and start the engine: none under 20 km/h,
 # full again by 25 km/h (a lead pulling away is then followed a little later at walking pace).
 ECO_ENGINE_OFF_BOOST_BP = [5.56, 6.94]  # m/s (20 -> 25 km/h): none -> full
+# tn: battery-first only while the HV battery has charge to give. Altis rlog vs dash (2026-12-04): 40 % = 3 bars at a
+# cold start, 46-49 % = 7 bars on the highway. At or under 42 % the engine has to charge anyway, so the normal eco line
+# is used; from 47 % up the battery-first line; in between a blend. 0 = SoC not read -> battery-first as before.
+ECO_ENGINE_OFF_SOC_BP = [42., 47.]  # %: normal eco -> battery-first
 # Cruise deceleration to a lowered set speed (no lead). Normal/sport: one CONSTANT decel latched when the gap opens
 # (gap / response time, never gentler than CRUISE_DECEL_ACCEL) and held, so the car slows on a straight line instead of
 # the proportional gap/time law, which braked hardest at the start and dragged a long tail; more presses = firmer.
@@ -87,17 +91,19 @@ class AccelController:
   def is_enabled(self) -> bool:
     return self._enabled
 
-  def get_max_accel(self, v_ego: float, engine_off: bool = False, lead=None) -> float:
+  def get_max_accel(self, v_ego: float, engine_off: bool = False, lead=None, hv_soc: float = 0.0) -> float:
+    base = float(np.interp(max(0.0, v_ego), MAX_ACCEL_BREAKPOINTS, MAX_ACCEL_PROFILES[self._profile]))
+    w_off = 0.0  # weight of the battery-first line
     if engine_off and self._profile == AccelProfile.eco:
-      base = float(np.interp(max(0.0, v_ego), ECO_ENGINE_OFF_BP, ECO_ENGINE_OFF_MAX_ACCEL))
-    else:
-      base = float(np.interp(max(0.0, v_ego), MAX_ACCEL_BREAKPOINTS, MAX_ACCEL_PROFILES[self._profile]))
+      w_off = float(np.interp(hv_soc, ECO_ENGINE_OFF_SOC_BP, [0.0, 1.0])) if hv_soc > 0.0 else 1.0
+      base_off = float(np.interp(max(0.0, v_ego), ECO_ENGINE_OFF_BP, ECO_ENGINE_OFF_MAX_ACCEL))
+      base = w_off * base_off + (1.0 - w_off) * base
     if self._profile != AccelProfile.eco:
       self._boost = 0.0
       return base
     boost = self._eco_lead_boost(v_ego, base, lead)
-    if engine_off:
-      boost *= float(np.interp(v_ego, ECO_ENGINE_OFF_BOOST_BP, [0.0, 1.0]))
+    if w_off > 0.0:
+      boost *= w_off * float(np.interp(v_ego, ECO_ENGINE_OFF_BOOST_BP, [0.0, 1.0])) + (1.0 - w_off)
     return base + boost
 
   def _eco_lead_boost(self, v_ego: float, base: float, lead) -> float:

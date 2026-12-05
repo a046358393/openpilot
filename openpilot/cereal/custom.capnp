@@ -465,6 +465,7 @@ struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
   engineOff @1 :Bool;
   engineRpm @2 :Float32;
+  hvSoc @3 :Float32;  # tn: hybrid battery state of charge in %, 0 = not read
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

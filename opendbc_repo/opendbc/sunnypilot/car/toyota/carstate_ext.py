@@ -175,3 +175,6 @@ class CarStateExt:
     if self.CP.flags & ToyotaFlags.HYBRID and "ENGINE_RPM" in cp.vl:
       ret_sp.engineRpm = float(cp.vl["ENGINE_RPM"]["RPM"])
       ret_sp.engineOff = ret_sp.engineRpm < ENGINE_RUNNING_RPM and not bool(cp.vl["ENGINE_RPM"]["ENGINE_RUNNING"])
+    if self.CP.flags & ToyotaFlags.HYBRID and "HYBRID_BATTERY" in cp.vl:
+      # tn: Altis 2026-12-04 rlog vs dash: 40 % = 3 bars at start, 46-49 % = 7 bars on the highway (~2 % a bar)
+      ret_sp.hvSoc = float(cp.vl["HYBRID_BATTERY"]["HV_SOC_PCT"])

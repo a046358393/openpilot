@@ -303,6 +303,8 @@ class CarState(CarStateBase, CarStateExt):
     ]
     if CP.flags & ToyotaFlags.HYBRID:
       pt_messages.append(("ENGINE_RPM", float('nan')))
+      # tn: HV battery SoC (0x380 byte 6). Not alive-checked: a hybrid without it just reads 0 (= not read)
+      pt_messages.append(("HYBRID_BATTERY", float('nan')))
 
     if CP_SP.flags & ToyotaFlagsSP.SP_AUTO_BRAKE_HOLD and "BRAKE" in DBCParser(DBC[CP.carFingerprint][Bus.pt]).name_to_msg:
       pt_messages.append(("BRAKE", float('nan')))

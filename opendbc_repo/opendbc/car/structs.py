@@ -168,3 +168,4 @@ class CarStateSP:
   speedLimit: float = auto_field()
   engineOff: bool = auto_field()
   engineRpm: float = auto_field()
+  hvSoc: float = auto_field()  # tn: hybrid battery state of charge in %, 0 = not read
