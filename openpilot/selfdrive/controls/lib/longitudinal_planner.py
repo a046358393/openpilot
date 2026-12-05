@@ -20,6 +20,10 @@ from openpilot.sunnypilot.selfdrive.controls.lib.early_stop import EarlyStop
 from openpilot.sunnypilot.selfdrive.controls.lib.lead_view import LeadView
 from openpilot.sunnypilot.selfdrive.controls.lib.turn_slow import TurnSlow
 
+SHARP_TURN_ANGLE_BP = [10., 30.]   # deg of steering wheel: full accel -> no more than the floor
+SHARP_TURN_FLOOR_V_BP = [2., 4.]   # m/s
+SHARP_TURN_FLOOR_A = [0.5, 0.0]    # m/s^2: a gentle start from a stop, nothing once rolling
+
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -193,6 +197,13 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)
     self.output_a_target = np.clip(output_a_target, ACCEL_MIN, ACCEL_MAX)
+    # tn: no throttle in a sharp corner (driver 2026-12-05: at a 90 degree right turn the lead turned away, cruise went
+    # for the 50 km/h set speed and gave +0.57 at 86 degrees of wheel). Full accel up to SHARP_TURN_ANGLE_BP[0] degrees of
+    # wheel, none from [1]; highway curves and lane changes stay under 10. From a stop a gentle start is still allowed so
+    # a car waiting with the wheel turned still moves off.
+    sharp_turn_floor = float(np.interp(v_ego, SHARP_TURN_FLOOR_V_BP, SHARP_TURN_FLOOR_A))
+    sharp_turn_cap = float(np.interp(abs(steer_angle_without_offset), SHARP_TURN_ANGLE_BP, [ACCEL_MAX, sharp_turn_floor]))
+    self.output_a_target = min(self.output_a_target, sharp_turn_cap)
     self.accel_controller_active = self.is_accel_controller_active(force_decel)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
