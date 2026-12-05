@@ -29,8 +29,8 @@ def test_city_middle_lane_stays():
 
 
 def test_city_narrow_lane_keeps_left_gap():
-  b, _ = bias(40, -1.45, 1.45, -9.0, 2.0)  # 2.9 m lane: 0.56 m each side centred, keep 0.35
-  assert abs(b + (1.45 - 0.89 - 0.35)) < 1e-6
+  b, _ = bias(40, -1.4, 1.4, -9.0, 2.0)  # 2.8 m lane: 0.51 m each side centred, keep 0.35
+  assert abs(b + (1.4 - 0.89 - 0.35)) < 1e-6
 
 
 def test_city_without_right_line_uses_lane_width():
