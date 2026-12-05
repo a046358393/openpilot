@@ -1,4 +1,4 @@
-# tn + Blendful + opview + 彎道 + 變道平順（sunnypilot 預編譯版）
+# tn + Blendful + opview + 彎道 + 變道平順 + 台灣道路調整（sunnypilot 預編譯版）
 
 這是以 sunnypilot 官方 **`tn-prebuilt`**（豐田縱向控制功能分支）為基礎的個人修改版。
 官方原有的功能全部保留，另外加了下面這些（詳細內容見「[和官方 tn-prebuilt 的差異](#和官方-tn-prebuilt-的差異)」）：
@@ -11,6 +11,12 @@
 | **較柔和的彎道減速** | SCC 視覺彎道減速改成比較早、比較緩 | 跟著 SCC-Vision 開關 |
 | **變道平順** | 自動變換車道時方向盤轉得比較慢、比較穩，可選 5 段 | 關（＝原廠） |
 | **sunnylink 網頁切換** | Blendful、opview、變道平順都可以在 sunnylink 網頁上開關 | — |
+| **停在機車停等區後面** | 紅燈前面沒車時，比模型原本的停車點再往後停 5 公尺 | 一直開著（實驗模式） |
+| **打燈轉彎減速** | 打方向燈、那一邊前面有路口時，提早減速到約 25 km/h | 一直開著（需路口資料檔） |
+| **急彎中不補油門** | 方向盤轉超過 10° 開始限制加速，超過 30° 不加速 | 一直開著 |
+| **lead_view** | 前車減速立刻反應，前車加速慢慢跟上 | 一直開著 |
+| **分心提醒放寬** | 第一段分心提醒從 5 秒延長到 7 秒，第二、三段不變 | 一直開著 |
+| **讀取油電電池電量** | 讀取 Toyota 油電電池電量 %，目前只記錄、不控制 | — |
 
 > ⚠️ 這是非官方的個人分支，**只在 comma 4 + Toyota Corolla Altis 12.5 代** 上測試過，說明也都以 comma 4 為準。其他車款、其他裝置沒有測試過，使用風險請自行承擔。
 > 駕駛時請隨時注意路況，雙手保持可以接管方向盤。
@@ -113,6 +119,67 @@ comma 畫面上的開關和網頁上的開關是**同一個設定**，在哪邊�
 - **有前車時**：跟著前車過彎，只在彎道真的太急（側向加速度超過 3.0 m/s²）時才自己減速。不會因為地圖或視覺預測到前方有彎就先大幅減速，而被後車貼近或和前車拉開太遠。
 - **沒有前車時**（SCC-Vision 有開）：彎道減速提早開始、減得比較緩（側向加速度上限 2.5 m/s²），急彎仍會較快減速。
 
+### 停在機車停等區後面
+
+台灣路口的機車停等區在汽車停止線和斑馬線之間。前面沒有車時，模型常把停等區的前緣當成停止線，整台車停在停等區上。
+
+- 開**實驗模式**、前面沒有車、模型要停車時，會比模型原本的停車點**再往後 5 公尺**停（最多額外減速 1.5 m/s²）。
+- 前面有車在排隊時，照一般跟車停，不會作用。
+- **打左轉燈時不作用**：左轉專用道前面沒有機車停等區，照模型原本的位置停。
+- 停好後，要等模型連續 0.5 秒判斷可以走才會放開，不會因為畫面閃一下就往前衝。
+- 車速 80 km/h 以上不作用。
+
+### 打燈轉彎減速
+
+Toyota 一踩煞車定速就會解除，所以以前右轉車速太快時只能自己接手。這個功能用地圖上的路口判斷打燈是**轉彎**還是**換車道**：
+
+- 打方向燈的前 2 秒內判斷：那一邊前面大約 **4～11 秒**內有路口（50 km/h 時約 55～150 公尺），就當作轉彎。20～50 km/h 時有在減速、100 公尺內有路口，也當作轉彎。
+- 轉彎：在路口前 30 公尺降到約 **25 km/h**，最大減速 1.5 m/s²。
+- 換車道（那一邊沒有路口、太早或太晚打燈、60 km/h 以上）：不減速。
+- **踩油門**、方向燈熄掉、過了路口，或駕駛自己轉方向盤時就停止。
+- 左右轉都有效。需要 openpilot 在控制油門煞車（定速跟車開啟）才會作用。
+- 需要 GPS 定位，隧道、高架橋下、大樓多的地方可能不準。地圖上沒畫的小路找不到。巷子也算路口，所以要轉的大路前面有巷子時會比較早減速。
+
+**需要路口資料檔（沒有這個檔案時功能不會作用，其他功能照常）：**
+
+1. 在電腦上下載台灣地圖：<https://download.geofabrik.de/asia/taiwan-latest.osm.pbf>（約 330 MB）。
+2. 在電腦上產生路口資料檔（約 7 MB、57 萬個路口）：
+
+   ```bash
+   pip install osmium numpy
+   python openpilot/tools/build_junctions.py taiwan-latest.osm.pbf junctions_tw.npz
+   ```
+
+3. 複製到 comma 的 `/data/media/0/osm/junctions_tw.npz`（例如用 `scp`），重開機。
+
+### 急彎中不補油門
+
+路口 90 度轉彎時，前車先轉走，openpilot 眼前沒車就會想回到設定速度，在彎中補油門。現在：
+
+- 方向盤轉超過 **10°** 開始限制加速，超過 **30°** 就不加速（只維持速度或減速）。
+- 從停止起步時（例如等左轉時方向盤已經轉著）還是可以輕輕起步（最多 0.5 m/s²），不會卡住不動。
+- 方向盤回正後才恢復加速。高速公路彎道和換車道時方向盤都在 10° 以內，不受影響。
+
+### lead_view（跟車反應）
+
+移植自 [henryopen/openpilot](https://github.com/henryopen/openpilot)。改變的是給跟車控制看的前車資料：
+
+- **前車減速**：立刻相信，比較早開始減速。
+- **前車加速**：慢慢相信（約 1 秒延遲），避免前車一動就猛衝。前車明顯開走時則立刻跟上。
+- 雷達把同一台車當成兩台時會合併。
+- 實際 MPC 模擬（走走停停 10 分鐘 × 6 次）：「先加速又煞車」的次數減少約 20%，前車急煞時最近距離從 4.4 公尺增加到 4.7 公尺，跟車距離大約多 1 公尺。
+
+### 分心提醒放寬
+
+臉部監控第一段提醒從 **5 秒延長到 7 秒**。第二、三段提醒和其他監控規則都和官方相同，不能關閉。
+
+### 讀取油電電池電量
+
+從車上訊號（0x380 第 7 個位元組）讀取油電電池電量 %，存在 `carStateSP.hvSoc`（讀不到時是 0）。
+在 Altis 上對照過儀表：剛發動 40% 是 3 格，跑高速 46～49% 是 7 格，大約 2% 一格。**目前只記錄，不拿來控制加速。**
+
+> 曾經試過讓 Eco 模式在 20 km/h 以下盡量用電起步、並依電量調整，實際上路後起步和跟車太慢，**已經改回官方 tn 原本的 Eco**。
+
 ---
 
 ## 和官方 tn-prebuilt 的差異
@@ -145,8 +212,35 @@ comma 畫面上的開關和網頁上的開關是**同一個設定**，在哪邊�
 - 新增 `sunnypilot/param_switch.py`：Blendful / opview 開關改用正式設定，舊版的開關檔（`/data/blendful_on`、`/data/opview_on`）會在第一次開機時自動轉過來。
 - `sunnypilot/sunnylink/settings_ui.json` 與 `settings_ui_src/pages/*.yaml`：在網頁的「轉向」頁加入變道平順和 Blendful，「開發者」頁加入 opview。
 
+### 6. 停在機車停等區後面
+- 新增 `sunnypilot/selfdrive/controls/lib/early_stop.py`（參考 henryopen 的 junction_handoff：過濾模型停車判斷的閃爍、停車點用推算延續、停好後確認 0.5 秒才放開）。
+- 修改 `selfdrive/controls/lib/longitudinal_planner.py`：實驗模式（e2e）的加速目標經過 early_stop；打左轉燈時不作用。
+
+### 7. 打燈轉彎減速
+- 來源：henryopen/openpilot 的 turn_slow / turn_ahead 概念。
+- 新增 `sunnypilot/mapd/junction_ahead.py`（每秒用 GPS 位置查前方左右的路口，寫入暫存檔）、`sunnypilot/selfdrive/controls/lib/turn_slow.py`（判斷轉彎或換車道並計算減速）、`tools/build_junctions.py`（在電腦上產生路口資料檔）。
+- 修改 `sunnypilot/mapd/live_map_data/osm_map_data.py`（接上路口查詢）、`selfdrive/controls/lib/longitudinal_planner.py`（轉彎時壓低定速加速目標）。
+
+### 8. 急彎中不補油門
+- 修改 `selfdrive/controls/lib/longitudinal_planner.py`：依方向盤角度（扣掉偏移量）限制正的加速目標，10° 以下不限制、30° 以上為 0；4 m/s 以下保留 0.5 m/s² 讓車子能起步。
+
+### 9. lead_view
+- 新增 `sunnypilot/selfdrive/controls/lib/lead_view.py`（來自 henryopen/openpilot，GAP_BAND 先關閉、跟車距離依目前的跟車個性）。
+- 修改 `selfdrive/controls/lib/longitudinal_planner.py`：MPC 改用 lead_view 處理過的前車資料。
+
+### 10. 分心提醒放寬
+- 修改 `selfdrive/monitoring/policy.py`：`_VISION_POLICY_ALERT_1_TIMEOUT` 從 5 秒改為 7 秒。
+
+### 11. 讀取油電電池電量
+- `opendbc/car/toyota/carstate.py`：油電車多讀 `HYBRID_BATTERY`（0x380，不檢查是否持續收到，沒有這個訊號的車只會讀到 0，不會報錯）。
+- `opendbc/sunnypilot/car/toyota/carstate_ext.py`、`opendbc/car/structs.py`、`cereal/custom.capnp`：新增 `CarStateSP.hvSoc`。
+- 另外修正 tn 原本的 `accel_controller/tests/test_accel_controller.py`：引擎熄火的 Eco 加速表要用它自己的車速點比對。
+
 ### 測試
 - 在 comma 4 上執行：變道平順 20 項、彎道 lead_follow 8 項與 vision_controller 34 項、自動變道 / 方向燈 / 轉向控制等原有測試、sunnylink 設定檔檢查，全部通過。
+- 加速控制、停車控制、Toyota、跟車距離等 87 項：除了 2 項 `test_accel_controller_closed_loop` 以外全部通過。這 2 項在官方 tn 原本的程式上也一樣失敗，和本分支的修改無關。
+- 路口資料檔在 comma 上查詢正常；打燈減速用模擬測試（50 km/h、路口 100 公尺外，左右轉都在路口前 30 公尺降到約 26 km/h）。
+- 急彎不補油門用 2026-12-05 的實際行車紀錄模擬：兩次 90 度轉彎中的補油門（最大 0.94 m/s²）會被壓到 0，40 km/h 以上的路段完全不受影響。
 - 實際上路測試仍在進行中。
 
 ---
@@ -188,5 +282,7 @@ sudo reboot
 
 - [sunnypilot](https://github.com/sunnypilot/sunnypilot)：`tn-prebuilt` 分支與 Blendful（PR #2073）。MIT 授權，見 [LICENSE.md](LICENSE.md)。
 - [zoompilot](https://github.com/zoompilot/openpilot)：Lane Change Smoothing（Zeph Leggett，MIT 授權）。
+- [henryopen/openpilot](https://github.com/henryopen/openpilot)：lead_view，以及機車停等區停車、打燈轉彎減速的做法參考。
+- 路口資料：© [OpenStreetMap](https://www.openstreetmap.org/copyright) 貢獻者（ODbL 授權），透過 [Geofabrik](https://download.geofabrik.de/) 下載。
 - opview / [opview-releases](https://github.com/herizon1054/opview-releases)：herizon1054 製作的 opview-tw App 與 comma 端參考程式（本分支的 webrtcd / opviewd 改寫自其參考程式）。
 - 原本的 sunnypilot 說明文件：[README.sunnypilot.md](README.sunnypilot.md)
