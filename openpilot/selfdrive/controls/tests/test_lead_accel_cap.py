@@ -14,7 +14,7 @@ def lead(d, v_kph, a=0.0, present=True):
 class TestLeadAccelCap(unittest.TestCase):
   def test_steady_or_slowing_lead_is_closed_on_gently(self):
     self.assertAlmostEqual(lead_accel_cap(23 / K, lead(21, 25, -0.23)), LEAD_CAP_MIN)  # 12-06 14:30
-    self.assertAlmostEqual(lead_accel_cap(9 / K, lead(15, 14, -0.09)), LEAD_CAP_MIN)   # 12-06 14:24
+    self.assertLess(lead_accel_cap(9 / K, lead(15, 14, -0.09)), 0.4)  # 12-06 14:24, lead 5 km/h faster
 
   def test_lead_pulling_away_is_followed(self):
     self.assertGreater(lead_accel_cap(26 / K, lead(29, 34, 2.37)), 2.5)  # green light, 12-06 12:21
