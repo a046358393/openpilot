@@ -59,7 +59,7 @@ class TestLeadAccelCap(unittest.TestCase):
     self.assertAlmostEqual(cap(50, lead(60, 30), lc=lc), -0.3)
     self.assertAlmostEqual(cap(33, lead(40, 30), lc=lc), -0.3)    # 3 km/h faster: still coasting
     self.assertEqual(cap(30.5, lead(40, 30), lc=lc), LEAD_CAP_MIN)  # down to its speed: gentle rule again
-    self.assertEqual(cap(33, lead(40, 30), lc=lc), 0.)              # 3 km/h faster: held, not coasting again
+    self.assertEqual(cap(33, lead(40, 30), lc=lc), LEAD_CAP_MIN)    # does not restart coasting at 3 km/h faster
 
   def test_lead_speeding_up_ends_it(self):
     lc = LeadCoast()
@@ -75,8 +75,11 @@ class TestLeadAccelCap(unittest.TestCase):
     self.assertEqual(cap(12, lead(30, 0)), 0.)     # held, not coasted
     self.assertGreater(cap(2, lead(30, 2.5)), 0.)  # creeping on behind a creeping queue
 
-  def test_slower_lead_is_never_sped_up_to(self):
+  def test_slower_lead_already_closed_on_is_not_sped_up_to(self):
     self.assertEqual(cap(40, lead(25, 37)), 0.)
+
+  def test_far_gap_behind_a_slightly_slower_lead_is_still_closed(self):
+    self.assertEqual(cap(51, lead(46, 50)), LEAD_CAP_MIN)  # sim: green light, lead settled 1 km/h slower 46 m off
 
 
 if __name__ == '__main__':

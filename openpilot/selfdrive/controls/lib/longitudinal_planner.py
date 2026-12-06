@@ -58,11 +58,16 @@ COAST_MIN = -0.6             # m/s^2
 COAST_DEFAULT = -0.3         # m/s^2, when the pitch is unknown
 COAST_FRAC = 0.5
 COAST_MIN_V = 20. / 3.6      # m/s
+HOLD_T = 10.                 # s: behind a slower lead, no throttle once our closing speed takes up the extra gap in this
 
 
 def coast_accel(accel_coast):
   a = accel_coast if np.isfinite(accel_coast) and accel_coast < ACCEL_MAX else COAST_DEFAULT
   return float(np.clip(a, COAST_MIN, 0.))
+
+
+def _extra_gap(lead):
+  return float(lead.dRel) - (get_T_FOLLOW() * float(lead.vLead) + STOP_DISTANCE)
 
 
 def _lead_braking(v_ego, lead):
@@ -85,7 +90,7 @@ class LeadCoast:
       self.active = True
     elif float(lead.vLead) < v_ego - COAST_DV:
       v_lead = float(lead.vLead)
-      extra_gap = float(lead.dRel) - (get_T_FOLLOW() * v_lead + STOP_DISTANCE)
+      extra_gap = _extra_gap(lead)
       shed = (v_ego - v_lead) ** 2 / (2. * max(-coast, 0.2))
       self.active = shed >= COAST_FRAC * extra_gap
     return coast if self.active else None
@@ -96,8 +101,12 @@ def lead_accel_cap(v_ego, lead, coast=None):
     return coast
   if not lead.present or v_ego >= LEAD_CAP_V or lead.dRel >= LEAD_CAP_D:
     return ACCEL_MAX
-  if float(lead.vLead) < v_ego - COAST_EXIT_DV:
-    return 0.  # a lead slower than us is never sped up to, only held to (and coasted to, above)
+  closing = v_ego - float(lead.vLead)
+  if closing > COAST_EXIT_DV and closing * HOLD_T >= _extra_gap(lead):
+    # a slower lead we are already closing on fast enough is not sped up to, only held to (and coasted to, above).
+    # Without the HOLD_T test a lead that had pulled away and settled 1 km/h slower was trailed 45 m back for good
+    # (closed-loop sim, green light 0->50 km/h).
+    return 0.
   return max(LEAD_CAP_MIN, float(lead.aLeadK) + LEAD_CAP_MARGIN, (float(lead.vLead) - v_ego) / LEAD_CAP_MATCH_T)
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
