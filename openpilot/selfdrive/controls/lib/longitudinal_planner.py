@@ -24,6 +24,24 @@ SHARP_TURN_ANGLE_BP = [10., 30.]   # deg of steering wheel: full accel -> no mor
 SHARP_TURN_FLOOR_V_BP = [2., 4.]   # m/s
 SHARP_TURN_FLOOR_A = [0.5, 0.0]    # m/s^2: a gentle start from a stop, nothing once rolling
 
+# tn: do not push on behind a lead that is not speeding up (driver 2026-12-06, city: "明知道前車沒在加速了 我還加速").
+# The MPC closes any gap longer than its follow distance, so behind a lead holding or losing speed it went +0.75..+1.0
+# and braked 3 s later (12-06 14:24, 14:30, 40:24). Under LEAD_CAP_V with a lead inside LEAD_CAP_D, our accel is held
+# to the lead's own (aLeadK) plus LEAD_CAP_MARGIN, or what matches a faster lead's speed in LEAD_CAP_MATCH_T, never
+# under LEAD_CAP_MIN: a lead pulling away is still followed at its pace, one that is not is closed on gently. On
+# 12-06 it held 6% of the city following time, mean cut 0.26; the green-light pull-away at 12:21 unchanged.
+LEAD_CAP_V = 60. / 3.6       # m/s
+LEAD_CAP_D = 60.             # m
+LEAD_CAP_MIN = 0.3           # m/s^2
+LEAD_CAP_MARGIN = 0.3        # m/s^2 over the lead's own accel
+LEAD_CAP_MATCH_T = 4.0       # s to take up a faster lead's speed
+
+
+def lead_accel_cap(v_ego, lead):
+  if not lead.present or v_ego >= LEAD_CAP_V or lead.dRel >= LEAD_CAP_D:
+    return ACCEL_MAX
+  return max(LEAD_CAP_MIN, float(lead.aLeadK) + LEAD_CAP_MARGIN, (float(lead.vLead) - v_ego) / LEAD_CAP_MATCH_T)
+
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
 A_CRUISE_MAX_BP = [0., 10.0, 25., 40.]
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -204,6 +222,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     sharp_turn_floor = float(np.interp(v_ego, SHARP_TURN_FLOOR_V_BP, SHARP_TURN_FLOOR_A))
     sharp_turn_cap = float(np.interp(abs(steer_angle_without_offset), SHARP_TURN_ANGLE_BP, [ACCEL_MAX, sharp_turn_floor]))
     self.output_a_target = min(self.output_a_target, sharp_turn_cap)
+    self.output_a_target = min(self.output_a_target, lead_accel_cap(v_ego, sm['radarState'].leadOne))
     self.accel_controller_active = self.is_accel_controller_active(force_decel)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
