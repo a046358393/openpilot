@@ -11,6 +11,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import STOP_DISTANCE, get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
 from openpilot.common.swaglog import cloudlog
@@ -37,9 +38,66 @@ LEAD_CAP_MARGIN = 0.3        # m/s^2 over the lead's own accel
 LEAD_CAP_MATCH_T = 4.0       # s to take up a faster lead's speed
 
 
-def lead_accel_cap(v_ego, lead):
+# tn: coast up to a slower lead from far off (driver 2026-12-07: "遠遠的就能用滑行的方式接近"). On 12-06, with the lead
+# slower than us or braking, openpilot still asked for throttle 16% of that time (up to +1.08), and 10 of those 33 times
+# braked within 5 s. With a lead (radar range on 12-06 up to 134 m) slower than us by COAST_DV, or a radar lead braking
+# harder than COAST_LEAD_A that is not well faster than us, no throttle at all: the cap is the car's pitch-aware coast
+# accel (foot off, the hybrid regenerates a little), never under COAST_MIN and never over 0 downhill. Only once
+# coasting would take up at least COAST_FRAC of the extra gap - (v - vLead)^2 / 2|coast| against the gap beyond the
+# follow distance at the lead's speed - so it does not start so early that the car falls far back and creeps up again.
+# Above COAST_MIN_V only: a slow crawl in a queue is left to the rule below. Braking stays the MPC's: this only caps.
+# Latched (LeadCoast): a first cut that started and ended on the same 3 km/h flickered 387 times over 12-06's 55 min;
+# now it starts at COAST_DV slower and ends only at the lead's speed plus COAST_EXIT_DV or when the lead speeds up.
+COAST_D = 130.               # m
+COAST_DV = 5. / 3.6          # m/s slower than us to start coasting
+COAST_EXIT_DV = 1. / 3.6     # m/s: coasting ends once we are down to the lead's speed plus this
+COAST_EXIT_A = 0.3           # m/s^2: ... or the lead speeds up
+COAST_LEAD_A = -0.8          # m/s^2, radar aLeadK (-0.5 started 49 times over 12-06, -0.8 21)
+COAST_LEAD_FASTER = 2.0      # m/s, a braking lead faster than us by more than this is not coasted for
+COAST_MIN = -0.6             # m/s^2
+COAST_DEFAULT = -0.3         # m/s^2, when the pitch is unknown
+COAST_FRAC = 0.5
+COAST_MIN_V = 20. / 3.6      # m/s
+
+
+def coast_accel(accel_coast):
+  a = accel_coast if np.isfinite(accel_coast) and accel_coast < ACCEL_MAX else COAST_DEFAULT
+  return float(np.clip(a, COAST_MIN, 0.))
+
+
+def _lead_braking(v_ego, lead):
+  return bool(getattr(lead, 'radar', True)) and float(lead.aLeadK) < COAST_LEAD_A and float(lead.vLead) < v_ego + COAST_LEAD_FASTER
+
+
+class LeadCoast:
+  """Latched: starts on COAST_DV / a braking lead, ends at the lead's speed (COAST_EXIT_DV) - no flicker near it."""
+  def __init__(self):
+    self.active = False
+
+  def update(self, v_ego, lead, accel_coast=COAST_DEFAULT):
+    coast = coast_accel(accel_coast)
+    if not lead.present or v_ego < COAST_MIN_V or lead.dRel >= COAST_D or float(lead.aLeadK) > COAST_EXIT_A:
+      self.active = False
+    elif self.active:
+      if v_ego <= float(lead.vLead) + COAST_EXIT_DV and not _lead_braking(v_ego, lead):
+        self.active = False
+    elif _lead_braking(v_ego, lead):
+      self.active = True
+    elif float(lead.vLead) < v_ego - COAST_DV:
+      v_lead = float(lead.vLead)
+      extra_gap = float(lead.dRel) - (get_T_FOLLOW() * v_lead + STOP_DISTANCE)
+      shed = (v_ego - v_lead) ** 2 / (2. * max(-coast, 0.2))
+      self.active = shed >= COAST_FRAC * extra_gap
+    return coast if self.active else None
+
+
+def lead_accel_cap(v_ego, lead, coast=None):
+  if coast is not None:
+    return coast
   if not lead.present or v_ego >= LEAD_CAP_V or lead.dRel >= LEAD_CAP_D:
     return ACCEL_MAX
+  if float(lead.vLead) < v_ego - COAST_EXIT_DV:
+    return 0.  # a lead slower than us is never sped up to, only held to (and coasted to, above)
   return max(LEAD_CAP_MIN, float(lead.aLeadK) + LEAD_CAP_MARGIN, (float(lead.vLead) - v_ego) / LEAD_CAP_MATCH_T)
 
 A_CRUISE_MAX_VALS = [1.6, 1.2, 0.8, 0.6]
@@ -99,6 +157,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.early_stop = EarlyStop(self.dt)
     self.lead_view = LeadView()
     self.turn_slow = TurnSlow(self.dt)
+    self.lead_coast = LeadCoast()
 
     self.v_desired_trajectory = np.zeros(CONTROL_N)
     self.a_desired_trajectory = np.zeros(CONTROL_N)
@@ -222,7 +281,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     sharp_turn_floor = float(np.interp(v_ego, SHARP_TURN_FLOOR_V_BP, SHARP_TURN_FLOOR_A))
     sharp_turn_cap = float(np.interp(abs(steer_angle_without_offset), SHARP_TURN_ANGLE_BP, [ACCEL_MAX, sharp_turn_floor]))
     self.output_a_target = min(self.output_a_target, sharp_turn_cap)
-    self.output_a_target = min(self.output_a_target, lead_accel_cap(v_ego, sm['radarState'].leadOne))
+    self.output_a_target = min(self.output_a_target, lead_accel_cap(v_ego, sm['radarState'].leadOne,
+                                                                    self.lead_coast.update(v_ego, sm['radarState'].leadOne, accel_coast)))
     self.accel_controller_active = self.is_accel_controller_active(force_decel)
 
     self.v_desired_filter.x = self.v_desired_filter.x + self.dt * (self.output_a_target + a_prev) / 2.0
