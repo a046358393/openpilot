@@ -114,6 +114,32 @@ class TestEndOfStop(OpenpilotTestCase):
     assert out_held < out_at_stop - 0.3
     assert out_held >= -1.0 - 1e-6
 
+  def test_a_hard_entry_reaches_the_light_end_earlier(self):
+    sc = StoppingController(-1.0)
+    # route 00000018--27: 2 km/h while still decelerating at -0.6 -> read the table 0.4 s ahead (~1.1 km/h)
+    hard = sc._blend(2.0 / 3.6, -0.6)
+    assert abs(hard - sc._blend(2.0 / 3.6 - 0.4 * 0.6)) < 1e-9
+    assert sc._blend(2.0 / 3.6) < hard < sc._blend(2.0 / 3.6) + 0.2
+    # never lighter than the rest value, and accelerating never looks ahead
+    assert abs(sc._blend(0.5 / 3.6, -1.0) - END_LO) < 1e-9
+    assert abs(sc._blend(2.0 / 3.6, 0.5) - sc._blend(2.0 / 3.6)) < 1e-9
+    # above 5 km/h the line from the entry request is unchanged
+    assert abs(sc._blend(7.0 / 3.6, -0.8) - sc._blend(7.0 / 3.6)) < 1e-9
+
+  def test_the_look_ahead_reaches_update_through_carstate(self):
+    sc = StoppingController(-1.0)
+    run(sc, PID, cs(8.0), -0.80, -0.80, 0.1)
+    car = SimpleNamespace(vEgo=2.0 / 3.6, standstill=False, aEgo=-0.6)
+    out = run(sc, PID, car, -0.10, sc._blend(2.0 / 3.6, -0.6), 0.3)
+    assert abs(out - sc._blend(2.0 / 3.6, -0.6)) < 1e-6
+
+  def test_a_firm_plan_still_wins_with_the_look_ahead(self):
+    sc = StoppingController(-1.0)
+    run(sc, PID, cs(8.0), -0.80, -0.80, 0.1)
+    car = SimpleNamespace(vEgo=2.0 / 3.6, standstill=False, aEgo=-0.6)
+    out = run(sc, PID, car, -1.5, -1.5, 0.3)
+    assert abs(out - (-1.5)) < 1e-6
+
 
 class TestHoldRelease(OpenpilotTestCase):
   """2026-10-04 14:43: leaving the hold is fast while the request is far below zero, then linear and slow through the

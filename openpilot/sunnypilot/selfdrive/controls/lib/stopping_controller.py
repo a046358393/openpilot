@@ -132,6 +132,14 @@ class StoppingController:
   END_CURVE_A = [END_LO, END_LO, -0.48, -0.60, -0.65, END_HI]  # m/s^2
   END_PLAN_MIN = -0.25  # m/s^2: the plan must be braking this much at BLEND_V to count as stopping (a crawl-follow hovers near 0)
   END_RATE = 2.0  # m/s^3: how fast the request may move toward the line
+  # Owner 2026-12-11 (routes 00000017/00000018): gentle stops no longer nod (body jolt 0.08 m/s^2), but stops that come
+  # into the table harder still do (0.5-0.6). Route 00000018--27: the car crossed 5 km/h at -0.7 m/s^2 and reached the
+  # wheel stop 1.6 s later; the body decel trailed the command by ~0.4 s (cmd -0.48 / body -0.58 at 2 km/h, cmd -0.30 /
+  # body -0.39 at the stop), so the brake was still at -0.4 when the wheels stopped and the car rocked back. A gentle stop
+  # (00000017--84, -0.3 m/s^2) had time to settle at -0.17. So below END_V_HI the table is read at the speed the car will
+  # have END_LAG_T later (v + aEgo * END_LAG_T): a hard entry reaches the light end of the table that much earlier, a
+  # gentle one is almost unchanged. The plan still wins whenever it brakes harder (the line is only a floor).
+  END_LAG_T = 0.4  # s
 
   # Leaving the standstill hold (driver 2026-10-04, route 000000fa 14:43:32: "the brake release at launch is a jerk, as
   # if let go suddenly; make it linear and slow"). There the request went from the -2.0 hold (3960 N) to +0.7 in 0.5 s
@@ -207,13 +215,14 @@ class StoppingController:
     self.a_entry = self.END_HI
     self.releasing = False
 
-  def _blend(self, v_ego):
+  def _blend(self, v_ego, a_ego=0.0):
     if v_ego < self.END_V_HI:
-      return float(np.interp(max(v_ego, 0.0), self.END_CURVE_V, self.END_CURVE_A))
+      v_ahead = v_ego + self.END_LAG_T * min(a_ego, 0.0)  # where the car will be when the brake catches up
+      return float(np.interp(max(v_ahead, 0.0), self.END_CURVE_V, self.END_CURVE_A))
     return float(np.interp(v_ego, [self.END_V_HI, self.BLEND_V], [self.END_HI, self.a_entry]))
 
-  def _end_request(self, a_target, prev_accel, v_ego):
-    target = min(a_target, self._blend(v_ego))  # the firmer of the plan and the line
+  def _end_request(self, a_target, prev_accel, v_ego, a_ego=0.0):
+    target = min(a_target, self._blend(v_ego, a_ego))  # the firmer of the plan and the line
     step = self.END_RATE * DT_CTRL
     return float(np.clip(target, prev_accel - step, prev_accel + step))
 
@@ -287,7 +296,7 @@ class StoppingController:
       if cf_stop:
         return state, float(np.clip(self._cf_request(a_target, prev_accel), accel_limits[0], accel_limits[1]))
       if self.end_active:
-        return state, float(np.clip(self._end_request(a_target, prev_accel, CS.vEgo), accel_limits[0], accel_limits[1]))
+        return state, float(np.clip(self._end_request(a_target, prev_accel, CS.vEgo, getattr(CS, 'aEgo', 0.0)), accel_limits[0], accel_limits[1]))
       # coming off the hold: linear, slow through the hand-over band (see RELEASE_*)
       if prev_state == LongCtrlState.stopping and state == LongCtrlState.pid and prev_accel < self.RELEASE_BAND_HI:
         self.releasing = True
@@ -309,7 +318,7 @@ class StoppingController:
         output_accel = self._cf_request(a_target, prev_accel)
       elif self.end_active:
         # still rolling inside the end window: the line (or the plan where it is firmer), never the eased-off curve
-        output_accel = self._end_request(a_target, prev_accel, CS.vEgo)
+        output_accel = self._end_request(a_target, prev_accel, CS.vEgo, getattr(CS, 'aEgo', 0.0))
 
       hold_delay = self.STANDSTILL_HOLD_DELAY_LEAD if has_lead else self.STANDSTILL_HOLD_DELAY_NO_LEAD
       if CS.standstill and not has_lead and self.engaged_t < self.ENGAGE_STANDSTILL_GRACE:
