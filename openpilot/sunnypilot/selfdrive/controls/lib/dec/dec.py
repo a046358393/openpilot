@@ -32,6 +32,15 @@ CURVE_Y_MAX = 5.0
 LEAD_FUTURE_PROB_VANISH = 0.35
 LEAD_VETO_CONFIRM_FRAMES = 4
 
+# tn (Altis driver, Taiwan, 2026-12-13): a car well ahead that is not slowing must not keep the model from slowing for
+# a red light. Routes 00000019/0000001a (TCPv3): at 24.2 min, 52 km/h, the model asked -1.08 (intent 0.76) while a car
+# 25-40 m ahead held the veto, and the driver had to brake. Replay of both drives (77 min above 20 km/h, 11 light stops):
+# one more light caught, the model taking over a median 8 s (was 4 s) before the driver braked on the second drive, and
+# one extra mild slowdown (-0.3 at 35 km/h). The planner still takes the minimum with the lead-following MPC, so the car
+# ahead is still kept at its gap in blended mode.
+LEAD_VETO_FAR_DREL = 20.0   # m: a lead farther than this ...
+LEAD_VETO_SLOWER_V = 1.0    # m/s: ... and not slower than us by more than this does not veto
+
 MODEL_DROP_TRUST_FULL = 5.0
 MODEL_DROP_TRUST_NONE = 30.0
 MODEL_TRUST_MIN = 0.5
@@ -154,6 +163,11 @@ class DynamicExperimentalController:
     future = min(probs[1].prob, probs[2].prob) if len(probs) >= 3 else 1.0
     return bool(lead_now and future > LEAD_FUTURE_PROB_VANISH)
 
+  @staticmethod
+  def _lead_far_and_steady(radar_state, v_ego: float) -> bool:
+    lead = radar_state.leadOne
+    return bool(lead.present and lead.dRel > LEAD_VETO_FAR_DREL and lead.vLead >= v_ego - LEAD_VETO_SLOWER_V)
+
   def _update_lead_veto(self, raw_veto: bool, lead_present: bool, urgent_override: bool) -> bool:
     if raw_veto:
       self._lead_veto_frames = min(self._lead_veto_frames + 1, LEAD_VETO_CONFIRM_FRAMES)
@@ -186,8 +200,9 @@ class DynamicExperimentalController:
     crash_override = self._mpc.crash_cnt >= 1
     hard_brake_override = bool(md.meta.hardBrakePredicted)
     strong_stop = self.signals.model_trust >= MODEL_TRUST_MIN and self.signals.decel_intent >= DECEL_INTENT_CURVE_OVERRIDE
-    raw_lead_veto = self._lead_veto(radar_state, md)
-    urgent_release = (crash_override or hard_brake_override or strong_stop) and not raw_lead_veto
+    far_steady = self._lead_far_and_steady(radar_state, car_state.vEgo)
+    raw_lead_veto = self._lead_veto(radar_state, md) and not far_steady
+    urgent_release = ((crash_override or hard_brake_override or strong_stop) and not raw_lead_veto) or far_steady
     self.lead_veto = self._update_lead_veto(raw_lead_veto, lead_present, urgent_release)
 
     override = (crash_override or hard_brake_override) and not self.lead_veto

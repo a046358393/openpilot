@@ -51,9 +51,11 @@ def make_selfdrive_state(experimental_mode=True):
   return msg.selfdriveState.as_reader()
 
 
-def make_radar_state(lead_present=False, lead_radar=False, lead_two_present=False):
+def make_radar_state(lead_present=False, lead_radar=False, lead_two_present=False, lead_d_rel=0.0, lead_v=0.0):
   msg = messaging.new_message('radarState')
   msg.radarState.leadOne.present = lead_present
+  msg.radarState.leadOne.dRel = lead_d_rel
+  msg.radarState.leadOne.vLead = lead_v
   msg.radarState.leadOne.radar = lead_radar
   msg.radarState.leadTwo.present = lead_two_present
   return msg.radarState.as_reader()
@@ -75,10 +77,10 @@ def make_model_v2(velocity=None, position_y=None, hard_brake=False, lead_probs=N
 
 def make_sm(v_ego=10.0, v_cruise=20.0, velocity=None, position_y=None, hard_brake=False,
             lead_present=False, lead_radar=False, lead_two_present=False, lead_probs=None,
-            frame_drop_perc=0.0, experimental_mode=True):
+            frame_drop_perc=0.0, experimental_mode=True, lead_d_rel=0.0, lead_v=0.0):
   return {
     'carState': make_car_state(v_ego, v_cruise),
-    'radarState': make_radar_state(lead_present, lead_radar, lead_two_present),
+    'radarState': make_radar_state(lead_present, lead_radar, lead_two_present, lead_d_rel, lead_v),
     'modelV2': make_model_v2(velocity, position_y, hard_brake, lead_probs, frame_drop_perc),
     'selfdriveState': make_selfdrive_state(experimental_mode),
   }
@@ -193,6 +195,38 @@ class TestDynamicExperimentalController(OpenpilotTestCase):
     controller.update(no_lead_sm)
     assert controller.mode() == "blended"
     assert not controller.lead_veto
+
+  def test_far_lead_that_is_not_slowing_does_not_veto(self):
+    # route 00000019 24.2 min: 52 km/h, a car ~30 m ahead at our speed, the model slowing for a red light
+    controller = make_controller()
+    sm = make_sm(v_ego=14.4, velocity=decel_velocity(14.4, -2.0), lead_present=True, lead_probs=[1.0, 1.0, 1.0],
+                 lead_d_rel=30.0, lead_v=14.4)
+    for _ in range(LEAD_VETO_CONFIRM_FRAMES + ENTER_FRAMES):
+      controller.update(sm)
+    assert not controller.lead_veto
+    assert controller.mode() == "blended"
+
+  def test_a_confirmed_veto_releases_at_once_when_the_lead_is_far_and_steady(self):
+    controller = make_controller()
+    near = make_sm(v_ego=14.4, velocity=decel_velocity(14.4, -2.0), lead_present=True, lead_probs=[1.0, 1.0, 1.0],
+                   lead_d_rel=15.0, lead_v=14.4)
+    far = make_sm(v_ego=14.4, velocity=decel_velocity(14.4, -2.0), lead_present=True, lead_probs=[1.0, 1.0, 1.0],
+                  lead_d_rel=25.0, lead_v=14.4)
+    for _ in range(LEAD_VETO_CONFIRM_FRAMES + 1):
+      controller.update(near)
+    assert controller.lead_veto and controller.mode() == "acc"
+    controller.update(far)
+    assert not controller.lead_veto
+
+  def test_close_or_slower_lead_still_vetoes(self):
+    for d_rel, v_lead in ((15.0, 14.4), (30.0, 12.0)):
+      controller = make_controller()
+      sm = make_sm(v_ego=14.4, velocity=decel_velocity(14.4, -2.0), lead_present=True, lead_probs=[1.0, 1.0, 1.0],
+                   lead_d_rel=d_rel, lead_v=v_lead)
+      for _ in range(LEAD_VETO_CONFIRM_FRAMES + ENTER_FRAMES):
+        controller.update(sm)
+      assert controller.lead_veto, (d_rel, v_lead)
+      assert controller.mode() == "acc", (d_rel, v_lead)
 
   def test_veto_releases_without_rebuild_lag(self):
     controller = make_controller()
